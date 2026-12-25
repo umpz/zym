@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Zin Yu Maw</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      touch-action: none; /* Prevent scroll/zoom while dragging on phone */
+      user-select: none;
+      -webkit-user-select: none;
+      background: radial-gradient(circle at top, #1f1135 0%, #0d0719 60%, #05020a 100%);
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    .stage {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .drop {
+      position: absolute;
+      top: 0;
+      left: 0;
+      white-space: nowrap;
+      will-change: transform, opacity;
+      transform-origin: center center;
+    }
+
+    .drop.text {
+      font-weight: 700;
+      color: #ffc2e2;
+      text-shadow: 0 0 10px rgba(255, 105, 180, 0.85);
+    }
+
+    .drop.heart {
+      color: #ff4d8d;
+      text-shadow: 0 0 10px rgba(255, 77, 141, 0.9);
+    }
+
+    .drop.note {
+      color: #9be7ff;
+      text-shadow: 0 0 10px rgba(120, 220, 255, 0.9);
+    }
+
+    .burst {
+      position: absolute;
+      top: 0;
+      left: 0;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transform-origin: center center;
+    }
+
+    .burst.heart {
+      color: #ff5c9d;
+      text-shadow: 0 0 12px rgba(255, 92, 157, 0.95);
+    }
+
+    .burst.note {
+      color: #a8ebff;
+      text-shadow: 0 0 12px rgba(168, 235, 255, 0.95);
+    }
+
+    .burst.sparkle {
+      color: #fff099;
+      text-shadow: 0 0 12px rgba(255, 230, 120, 0.95);
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage"></div>
+
+  <script>
+    const stage = document.getElementById('stage');
+
+    const hearts = ['❤', '💖', '💗', '💕'];
+    const notes = ['♪', '♫', '🎵', '🎶'];
+    const sparkles = ['✦', '✧', '✨', '⋆'];
+    const nameText = 'Zin Yu Maw';
+
+    const DROP_COUNT = 65;
+    const PUSH_RADIUS = 125;     // Distance around finger/cursor that pushes drops
+    const PUSH_FORCE = 850;      // Kick impulse strength
+
+    const drops = [];
+    const bursts = [];
+
+    const pointer = {
+      x: -9999,
+      y: -9999,
+      vx: 0,
+      vy: 0,
+      active: false,
+      lastBurstTime: 0
+    };
+
+    function rand(min, max) {
+      return Math.random() * (max - min) + min;
+    }
+
+    function pick(arr) {
+      return arr[Math.floor(Math.random() * arr.length)];
+    }
+
+    function resetDrop(d, startRandomY = false) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const r = Math.random();
+
+      if (r < 0.35) {
+        d.kind = 'text';
+        d.el.className = 'drop text';
+        d.el.textContent = nameText;
+        d.size = rand(14, 22);
+      } else if (Math.random() < 0.5) {
+        d.kind = 'heart';
+        d.el.className = 'drop heart';
+        d.el.textContent = pick(hearts);
+        d.size = rand(18, 32);
+      } else {
+        d.kind = 'note';
+        d.el.className = 'drop note';
+        d.el.textContent = pick(notes);
+        d.size = rand(18, 32);
+      }
+
+      d.el.style.fontSize = d.size + 'px';
+
+      // Measure approximate width/height for clean bounds
+      const rect = d.el.getBoundingClientRect();
+      d.width = rect.width || (d.kind === 'text' ? d.size * 6 : d.size);
+      d.height = rect.height || d.size * 1.2;
+
+      d.x = rand(8, Math.max(20, w - d.width - 8));
+      d.y = startRandomY ? rand(-h * 0.2, h) : rand(-140, -30);
+
+      // Base fall velocity (px/sec)
+      d.baseVy = rand(55, 145);
+      d.vx = rand(-18, 18);
+      d.vy = d.baseVy;
+
+      d.rot = rand(-20, 20);
+      d.vRot = rand(-35, 35);
+      d.opacity = rand(0.75, 1);
+      d.kicked = false;
+    }
+
+    function initDrops() {
+      for (let i = 0; i < DROP_COUNT; i++) {
+        const el = document.createElement('div');
+        el.className = 'drop';
+        stage.appendChild(el);
+
+        const d = {
+          el,
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          baseVy: 80,
+          rot: 0,
+          vRot: 0,
+          width: 40,
+          height: 24,
+          size: 20,
+          opacity: 1,
+          kind: 'text',
+          kicked: false
+        };
+
+        resetDrop(d, true);
+        drops.push(d);
+      }
+    }
+
+    function spawnBurst(x, y, count = 8) {
+      for (let i = 0; i < count; i++) {
+        const el = document.createElement('div');
+        const roll = Math.random();
+
+        let type = 'sparkle';
+        let glyph = pick(sparkles);
+        let size = rand(14, 24);
+
+        if (roll < 0.4) {
+          type = 'heart';
+          glyph = pick(hearts);
+          size = rand(16, 28);
+        } else if (roll < 0.75) {
+          type = 'note';
+          glyph = pick(notes);
+          size = rand(16, 28);
+        }
+
+        el.className = `burst ${type}`;
+        el.textContent = glyph;
+        el.style.fontSize = size + 'px';
+        stage.appendChild(el);
+
+        const angle = rand(0, Math.PI * 2);
+        const speed = rand(70, 280);
+
+        bursts.push({
+          el,
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 45,
+          rot: rand(-25, 25),
+          vRot: rand(-220, 220),
+          life: 0,
+          maxLife: rand(0.55, 1.05),
+          scale: rand(0.8, 1.25)
+        });
+      }
+    }
+
+    function kickNearbyDrops(px, py, pvx = 0, pvy = 0) {
+      for (let i = 0; i < drops.length; i++) {
+        const d = drops[i];
+        const cx = d.x + d.width * 0.5;
+        const cy = d.y + d.height * 0.5;
+
+        const dx = cx - px;
+        const dy = cy - py;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < PUSH_RADIUS) {
+          const nx = dist > 0.001 ? dx / dist : (Math.random() < 0.5 ? -1 : 1);
+          const ny = dist > 0.001 ? dy / dist : -0.5;
+          const falloff = 1 - dist / PUSH_RADIUS;
+
+          // Push outward + add a bit of finger/mouse swipe momentum
+          d.vx += nx * PUSH_FORCE * falloff * 0.35 + pvx * 0.25 * falloff;
+          d.vy += ny * PUSH_FORCE * falloff * 0.25 + pvy * 0.15 * falloff;
+          d.vRot += (nx >= 0 ? 1 : -1) * rand(140, 320) * falloff;
+          d.kicked = true;
+        }
+      }
+    }
+
+    function updatePointer(clientX, clientY, now) {
+      if (pointer.active) {
+        pointer.vx = (clientX - pointer.x) * 25;
+        pointer.vy = (clientY - pointer.y) * 25;
+      }
+      pointer.x = clientX;
+      pointer.y = clientY;
+      pointer.active = true;
+
+      kickNearbyDrops(pointer.x, pointer.y, pointer.vx, pointer.vy);
+
+      if (now - pointer.lastBurstTime > 55) {
+        spawnBurst(pointer.x, pointer.y, 4);
+        pointer.lastBurstTime = now;
+      }
+    }
+
+    window.addEventListener('pointerdown', (e) => {
+      const now = performance.now();
+      pointer.active = false;
+      updatePointer(e.clientX, e.clientY, now);
+      spawnBurst(e.clientX, e.clientY, 12);
+    }, { passive: true });
+
+    window.addEventListener('pointermove', (e) => {
+      // On desktop, burst/kick on move; on touch, burst/kick while dragging
+      if (e.pointerType === 'mouse' || e.buttons > 0 || pointer.active) {
+        updatePointer(e.clientX, e.clientY, performance.now());
+      }
+    }, { passive: true });
+
+    window.addEventListener('pointerup', () => {
+      pointer.active = false;
+      pointer.vx = 0;
+      pointer.vy = 0;
+    }, { passive: true });
+
+    window.addEventListener('pointercancel', () => {
+      pointer.active = false;
+      pointer.vx = 0;
+      pointer.vy = 0;
+    }, { passive: true });
+
+    let lastTime = performance.now();
+
+    function frame(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      // Update falling drops
+      for (let i = 0; i < drops.length; i++) {
+        const d = drops[i];
+
+        // Gentle wind wave + smooth return toward normal fall speed after being kicked
+        const sway = Math.sin(now * 0.002 + i) * 14;
+        d.vx += (sway - d.vx) * Math.min(1, dt * 2.5);
+        d.vy += (d.baseVy - d.vy) * Math.min(1, dt * 2.2);
+        d.vRot *= Math.pow(0.25, dt);
+
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.rot += d.vRot * dt;
+
+        // Fade slightly when kicked fast toward edges
+        let alpha = d.opacity;
+        if (d.x < -120 || d.x > w + 120 || d.y > h + 120 || d.y < -220) {
+          resetDrop(d, false);
+          alpha = 0;
+        }
+
+        d.el.style.opacity = alpha.toFixed(2);
+        d.el.style.transform = `translate3d(${d.x.toFixed(1)}px, ${d.y.toFixed(1)}px, 0) rotate(${d.rot.toFixed(1)}deg)`;
+      }
+
+      // Update burst particles
+      for (let i = bursts.length - 1; i >= 0; i--) {
+        const b = bursts[i];
+        b.life += dt;
+
+        if (b.life >= b.maxLife) {
+          b.el.remove();
+          bursts.splice(i, 1);
+          continue;
+        }
+
+        const progress = b.life / b.maxLife;
+        b.vy += 260 * dt; // light gravity
+        b.vx *= Math.pow(0.2, dt);
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.rot += b.vRot * dt;
+
+        const alpha = Math.max(0, 1 - progress);
+        const currentScale = b.scale * (1 + progress * 0.35);
+
+        b.el.style.opacity = alpha.toFixed(2);
+        b.el.style.transform = `translate3d(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px, 0) rotate(${b.rot.toFixed(1)}deg) scale(${currentScale.toFixed(2)})`;
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    initDrops();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
